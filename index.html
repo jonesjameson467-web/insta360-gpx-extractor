@@ -1,14 +1,81 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INSV to GPX</title><style>html{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;background:#101722;color:#edf3fa;font:16px system-ui,-apple-system,sans-serif}main{max-width:680px;margin:0 auto;padding:32px 20px}h1{font-size:36px;letter-spacing:-1.5px;margin:0 0 10px}p{line-height:1.6;color:#b8c6d6}section{background:#1a2533;border:1px solid #354254;border-radius:16px;padding:20px;margin:20px 0}button,a.download{background:#9cdbac;color:#0d2616;border:0;border-radius:10px;padding:14px 16px;font:600 16px system-ui;display:inline-block;margin:10px 8px 0 0;text-decoration:none;cursor:pointer}button:disabled{opacity:.5}input{display:block;max-width:100%;margin-top:16px;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#c7d6e5;margin-bottom:0}small{color:#b8c6d6}#results a{display:block;width:fit-content}label{font-weight:600}button.secondary{background:#354254;color:#fff}</style></head><body><main><h1>INSV to GPX</h1><p>Extract GPS data from original Insta360 recordings, directly on your device. Your footage never leaves your browser.</p><section><label for="files">Choose original camera files</label><input type="file" id="files" multiple><p><small>All file types are selectable, including raw INSV and LRV files on your SD card. File content is read in small ranges.</small></p><button id="go">Extract GPS</button><button id="clear" class="secondary">Clear</button></section><section><strong>Results</strong><p id="summary" role="status">No files processed.</p><div id="results"></div></section><section><strong>Diagnostics</strong><pre id="log" aria-live="polite">Ready.</pre><button id="copy" class="secondary">Copy diagnostics</button></section><small>Experimental support for Insta360 trailer metadata. Exports real metadata only; no invented GPS points. Keep Safari open while processing.</small></main><script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INSV to GPX</title><style>html{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;background:#101722;color:#edf3fa;font:16px system-ui,-apple-system,sans-serif}main{max-width:680px;margin:0 auto;padding:32px 20px}h1{font-size:36px;letter-spacing:-1.5px;margin:0 0 10px}p{line-height:1.6;color:#b8c6d6}section{background:#1a2533;border:1px solid #354254;border-radius:16px;padding:20px;margin:20px 0}button,a.download{background:#9cdbac;color:#0d2616;border:0;border-radius:10px;padding:14px 16px;font:600 16px system-ui;display:inline-block;margin:10px 8px 0 0;text-decoration:none;cursor:pointer}button:disabled{opacity:.5}input{display:block;max-width:100%;margin-top:16px;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#c7d6e5;margin-bottom:0}small{color:#b8c6d6}#results a{display:block;width:fit-content}label{font-weight:600}button.secondary{background:#354254;color:#fff}</style></head><body><main><h1>INSV to GPX</h1><p>Extract GPS data from original Insta360 recordings, directly on your device. Your footage never leaves your browser.</p><section><label for="files">Choose original camera files</label><input type="file" id="files" multiple><p><small>All file types are selectable, including raw INSV and LRV files on your SD card. File content is read in small ranges.</small></p><button id="go">Extract GPS</button><button id="clear" class="secondary">Clear</button></section><section><strong>Results</strong><p id="summary" role="status">No files processed.</p><div id="results"></div></section><section><strong>Diagnostics</strong><pre id="log" aria-live="polite">Ready.</pre><button id="copy" class="secondary">Copy diagnostics</button></section><small>Parser v2 · Indexed X4/X5 and sequential V3 metadata. Exports real metadata only; no invented GPS points. Keep Safari open while processing.</small></main><script>
 const el=id=>document.getElementById(id), magic='8db42d694ccc418790edff439fe026bf';let urls=[];
 function log(str){el('log').textContent+='\n'+str}
 async function read(f,o,n){if(n<0||o<0||o+n>f.size)throw Error('Read outside file');const b=await f.slice(o,o+n).arrayBuffer();if(b.byteLength!==n)throw Error('File provider returned an incomplete read');return new Uint8Array(b)}
-function gps(data){const d=new DataView(data.buffer,data.byteOffset,data.byteLength),p=[];let rejected=0;for(let i=0;i+53<=data.length;i+=53){const sec=d.getUint32(i,true)+4294967296*d.getUint32(i+4,true),ms=d.getUint16(i+8,true),status=String.fromCharCode(data[i+10]),ns=String.fromCharCode(data[i+19]),ew=String.fromCharCode(data[i+28]);let lat=d.getFloat64(i+11,true),lon=d.getFloat64(i+20,true),alt=d.getFloat64(i+45,true);if(status!=='A'||!['N','S'].includes(ns)||!['E','W','O'].includes(ew)||!Number.isFinite(lat)||!Number.isFinite(lon)||lat<0||lat>90||lon<0||lon>180||sec<946684800||sec>4102444800||ms>=1000){rejected++;continue}lat*=ns==='S'?-1:1;lon*=ew==='E'?1:-1;p.push({t:sec*1000+ms,lat,lon,alt:Number.isFinite(alt)&&Math.abs(alt)<20000?alt:null})}return {p,rejected}}
-async function extract(f){if(f.size<78)throw Error('File is too small.');const tail=await read(f,f.size-Math.min(f.size,128),Math.min(f.size,128));const sig=new TextDecoder().decode(tail);if(!sig.endsWith(magic))throw Error('Insta360 trailer signature not found.');let pos=f.size-78,points=[],types=[];for(let j=0;j<200&&pos>=0;j++){const raw=await read(f,pos,6),d=new DataView(raw.buffer),id=d.getUint16(0,true),len=d.getUint32(2,true);if(!len||len>pos)break;types.push('0x'+id.toString(16)+' ('+len+' bytes)');if(id===0x700||id===7){if(len>64*1024*1024)throw Error('GPS record is unexpectedly large.');const r=gps(await read(f,pos-len,len));points.push(...r.p);log('GPS record: '+r.p.length+' valid points, '+r.rejected+' rejected.')}pos-=len+6;}log('Trailer records: '+(types.join(', ')||'none'));if(!points.length)throw Error('No valid GPS points found in this trailer format.');points.sort((a,b)=>a.t-b.t);return points.filter((p,i)=>i===0||p.t!==points[i-1].t||p.lat!==points[i-1].lat||p.lon!==points[i-1].lon)}
+function gps(data){
+  const d=new DataView(data.buffer,data.byteOffset,data.byteLength),p=[];let rejected=0;
+  if(data.length%53)throw Error('Unrecognized GPS sample length (expected 53-byte records).');
+  for(let i=0;i<data.length;i+=53){
+    const sec=d.getUint32(i,true)+4294967296*d.getUint32(i+4,true),ms=d.getUint16(i+8,true);
+    const status=String.fromCharCode(data[i+10]),ns=String.fromCharCode(data[i+19]),ew=String.fromCharCode(data[i+28]);
+    let lat=d.getFloat64(i+11,true),lon=d.getFloat64(i+20,true),alt=d.getFloat64(i+45,true);
+    if(status!=='A'||!['N','S'].includes(ns)||!['E','W'].includes(ew)||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||sec<946684800||sec>4102444800||ms>=1000){rejected++;continue}
+    lat=Math.abs(lat)*(ns==='S'?-1:1);lon=Math.abs(lon)*(ew==='W'?-1:1);
+    p.push({t:sec*1000+ms,lat,lon,alt:Number.isFinite(alt)&&Math.abs(alt)<20000?alt:null});
+  }
+  return {p,rejected};
+}
+async function extract(f){
+  if(f.size<72)throw Error('File is too small.');
+  const tail=await read(f,f.size-72,72),head=new DataView(tail.buffer,tail.byteOffset,tail.byteLength);
+  if(String.fromCharCode(...tail.subarray(40))!==magic)throw Error('Insta360 trailer signature not found.');
+  const trailerSize=head.getUint32(32,true),version=head.getUint32(36,true),start=f.size-trailerSize,end=f.size-72;
+  if(trailerSize<72||trailerSize>f.size)throw Error('Invalid trailer length: '+trailerSize);
+  log('Trailer V'+version+' · '+trailerSize.toLocaleString()+' bytes');
+  if(version!==3)throw Error('Unsupported trailer version: '+version);
+  if(end-start<6)throw Error('Empty metadata trailer.');
+  const entries=[];
+  async function descriptor(pos){
+    if(pos<start||pos+6>end)throw Error('Record footer outside metadata trailer.');
+    const a=await read(f,pos,6);
+    return {format:a[0],id:a[1],len:new DataView(a.buffer,a.byteOffset,a.byteLength).getUint32(2,true)};
+  }
+  const last=await descriptor(end-6);
+  if(last.id===0&&last.format===0){
+    const dirStart=end-6-last.len;
+    if(last.len%10||last.len>2560||dirStart<start)throw Error('Invalid X4 directory length: '+last.len);
+    const a=await read(f,dirStart,last.len),d=new DataView(a.buffer,a.byteOffset,a.byteLength);
+    log('Indexed metadata directory: '+(last.len/10)+' slots');
+    for(let i=0;i<last.len;i+=10){
+      const id=a[i],format=a[i+1],len=d.getUint32(i+2,true),offset=d.getUint32(i+6,true);
+      if(!id)continue;
+      const pos=start+offset;
+      if(pos<start||pos+len>dirStart){log('Skipped invalid directory entry '+id+' (outside trailer)');continue;}
+      entries.push({id,format,len,pos});
+    }
+  }else{
+    log('Sequential metadata trailer');
+    let cursor=end;
+    for(let i=0;cursor>start;i++){
+      if(i>=256||cursor-start<6)throw Error('Malformed sequential metadata trailer.');
+      const r=await descriptor(cursor-6),pos=cursor-6-r.len;
+      if(pos<start)throw Error('Record '+r.id+' exceeds metadata boundary.');
+      entries.push({...r,pos});cursor=pos;
+    }
+  }
+  log('Trailer records: '+entries.map(r=>'0x'+r.id.toString(16).padStart(2,'0')+' ('+r.len.toLocaleString()+' bytes)').join(', '));
+  const records=entries.filter(r=>r.id===7);
+  if(!records.length)throw Error('No GPS record (ID 0x07) exists in the metadata directory.');
+  let points=[],total=0,rejected=0;
+  for(const r of records){
+    if(r.format!==0)throw Error('Unsupported GPS format '+r.format);
+    if(r.len%53||r.len>53*1000000)throw Error('Unsupported GPS payload length '+r.len);
+    for(let n=0;n<r.len;n+=53*4096){
+      const chunk=await read(f,r.pos+n,Math.min(53*4096,r.len-n));
+      const result=gps(chunk);for(const p of result.p)points.push(p);
+      total+=chunk.length/53;rejected+=result.rejected;
+    }
+  }
+  log('GPS record: '+total+' raw samples · '+points.length+' valid · '+rejected+' invalid');
+  if(!points.length)throw Error('GPS record exists, but contains no valid location fixes.');
+  points.sort((a,b)=>a.t-b.t);
+  return points;
+}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]))}
 function gpx(tracks){const lines=['<?xml version="1.0" encoding="UTF-8"?>','<gpx version="1.1" creator="INSV to GPX" xmlns="http://www.topografix.com/GPX/1/1">'];for(const tr of tracks){lines.push('<trk><name>'+esc(tr.name)+'</name><trkseg>');for(const p of tr.points){lines.push('<trkpt lat="'+p.lat.toFixed(8)+'" lon="'+p.lon.toFixed(8)+'">'+(p.alt===null?'':'<ele>'+p.alt.toFixed(2)+'</ele>')+'<time>'+new Date(p.t).toISOString()+'</time></trkpt>')}lines.push('</trkseg></trk>')}lines.push('</gpx>');return lines.join('\n')}
 function download(name,tracks){const url=URL.createObjectURL(new Blob([gpx(tracks)],{type:'application/gpx+xml'}));urls.push(url);const a=document.createElement('a');a.href=url;a.download=name;a.className='download';a.textContent='Download '+name;el('results').append(a)}
 function reset(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];el('results').replaceChildren();el('summary').textContent='No files processed.';el('log').textContent='Ready.'}
 el('clear').onclick=()=>{el('files').value='';reset()};el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('log').textContent);el('copy').textContent='Copied'}catch{el('copy').textContent='Select and copy diagnostics'}};
-el('go').onclick=async()=>{const files=Array.from(el('files').files);if(!files.length){el('summary').textContent='Select an original camera file first.';return}reset();el('log').textContent='Reading local metadata...';el('go').disabled=el('clear').disabled=el('files').disabled=true;const tracks=[];for(const f of files){el('summary').textContent='Reading '+f.name+'…';log('\n'+f.name+' — '+(f.size/1e9).toFixed(2)+' GB');try{const points=await extract(f);const tr={name:f.name,points};tracks.push(tr);download(f.name.replace(/\.[^.]+$/,'')+'.gpx',[tr]);log('SUCCESS: '+points.length+' points; '+new Date(points[0].t).toISOString()+' to '+new Date(points[points.length-1].t).toISOString())}catch(e){log('ERROR: '+e.message)}}if(tracks.length>1){tracks.sort((a,b)=>a.points[0].t-b.points[0].t);download('combined-insta360.gpx',tracks)}el('summary').textContent=tracks.length+'/'+files.length+' files extracted · '+tracks.reduce((n,t)=>n+t.points.length,0)+' GPS points';el('go').disabled=el('clear').disabled=el('files').disabled=false};
+el('go').onclick=async()=>{const files=Array.from(el('files').files);if(!files.length){el('summary').textContent='Select an original camera file first.';return}reset();el('log').textContent='Reading local metadata (parser v2)...';el('go').disabled=el('clear').disabled=el('files').disabled=true;const tracks=[];for(const f of files){el('summary').textContent='Reading '+f.name+'…';log('\n'+f.name+' — '+(f.size/1e9).toFixed(2)+' GB');try{const points=await extract(f);const tr={name:f.name,points};tracks.push(tr);download(f.name.replace(/\.[^.]+$/,'')+'.gpx',[tr]);log('SUCCESS: '+points.length+' points; '+new Date(points[0].t).toISOString()+' to '+new Date(points[points.length-1].t).toISOString())}catch(e){log('ERROR: '+e.message)}}if(tracks.length>1){tracks.sort((a,b)=>a.points[0].t-b.points[0].t);download('combined-insta360.gpx',tracks)}el('summary').textContent=tracks.length+'/'+files.length+' files extracted · '+tracks.reduce((n,t)=>n+t.points.length,0)+' GPS points';el('go').disabled=el('clear').disabled=el('files').disabled=false};
 </script></body></html>
